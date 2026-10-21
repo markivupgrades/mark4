@@ -41,12 +41,11 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;
  padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
 button{font:inherit;padding:8px 16px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
-.row{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px}
-.row>span:first-child{width:48px;flex:none}
-#dimval{min-width:38px;text-align:right}
+.toprow{display:flex;align-items:center;gap:10px}
+#dimval{min-width:48px;text-align:right;color:var(--mut);font-size:13px}
 #track{flex:1;height:44px;position:relative;background:var(--card);border:1px solid var(--bd);border-radius:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 #fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--fg);opacity:.8}
-#centerrow{display:flex;justify-content:center}
+#centerrow{display:flex;justify-content:center;padding:2px 0 0}
 #stage{flex:1;min-width:0;min-height:0;container-type:size;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none}
 #circle{position:relative;width:min(92cqw,92cqh);aspect-ratio:1;border-radius:50%;background:var(--card)}
 #circle>svg{width:100%;height:100%;display:block}  /* grid only; not the arrow */
@@ -56,20 +55,19 @@ button{font:inherit;padding:8px 16px;border:1px solid var(--bd);border-radius:8p
  opacity:.92;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 #dot.lim #ball{box-shadow:0 0 0 4px var(--fg),0 2px 10px rgba(0,0,0,.35)}
 #arrow{position:absolute;left:0;top:-10px;transform-origin:0 50%}
+.row{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px}
+.row>span:first-child{width:48px;flex:none}
 .strip{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;padding:2px;scrollbar-width:none;touch-action:pan-x}
 .strip::-webkit-scrollbar{display:none}
-.strip button{flex:0 0 auto;min-width:40px;height:44px;padding:0 6px}
+.strip button{flex:0 0 auto;min-width:56px;height:44px;padding:0 10px}
 .strip button.sel{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 </style></head><body>
-<div class="row"><span>Dimmer</span><div id="track"><div id="fill"></div></div><span id="dimval">0%</span></div>
+<div class="toprow"><div id="track"><div id="fill"></div></div><span id="dimval">0%</span></div>
 <div id="centerrow"><button id="zero">Center</button></div>
 <div id="stage"><div id="circle">
 <svg viewBox="-100 -100 200 200"><g fill="none" stroke="var(--bd)" stroke-width="0.8">
 <circle r="99"/><circle r="74"/><circle r="49"/><circle r="25"/>
-<line x1="-99" y1="0" x2="99" y2="0"/><line x1="0" y1="-99" x2="0" y2="99"/></g>
-<g fill="var(--mut)" font-size="7" text-anchor="middle" dominant-baseline="middle">
-<text id="l0" x="88" y="0"></text><text id="l1" x="0" y="88"></text>
-<text id="l2" x="-88" y="0"></text><text id="l3" x="0" y="-88"></text></g></svg>
+<line x1="-99" y1="0" x2="99" y2="0"/><line x1="0" y1="-99" x2="0" y2="99"/></g></svg>
 <div id="dot"><div id="ball"></div>
 <svg id="arrow" width="56" height="20" viewBox="0 0 56 20"><path d="M23 10H49M40 2L49 10L40 18" fill="none"
  stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
@@ -92,9 +90,11 @@ setInterval(()=>{if(dimTouched&&dimLevel!==dimSent){dimSent=dimLevel;
  fetch('/api/dimmer',{method:'POST',body:JSON.stringify({value:dimLevel})})}},33);
 
 // ---- color and gobo rows ----
+const colorLabels=['white','red','orange','yellow','green','cyan','blue','purple','orange/red','yellow/orange','green/yellow','blue/green','cyan/purple','purple/blue','rotation'];
 function mark(key,i){document.querySelectorAll('#'+key+'s button').forEach((b,j)=>b.classList.toggle('sel',j===i))}
 function build(key,n){const el=document.getElementById(key+'s');
- for(let i=0;i<n;i++){const b=document.createElement('button');b.textContent=i+1;
+ const labels = key === 'color' ? colorLabels : Array.from({length:n},(_,i)=>String(i+1));
+ for(let i=0;i<n;i++){const b=document.createElement('button');b.textContent=labels[i];
   b.onclick=()=>{mark(key,i);fetch('/api/'+key,{method:'POST',body:JSON.stringify({index:i})})};el.appendChild(b)}}
 build('color',C.ncolors);build('gobo',C.ngobos);
 
@@ -132,8 +132,6 @@ stage.onpointerdown=e=>{drag=touched=true;stage.setPointerCapture(e.pointerId);f
 stage.onpointermove=e=>{if(drag)fromEvent(e)};
 stage.onpointerup=stage.onpointercancel=()=>{drag=false};
 document.getElementById('zero').onclick=()=>{touched=true;pos={pan:clampPan(0),tilt:0};render(false)};
-[[1,0],[0,1],[-1,0],[0,-1]].forEach((d,i)=>{
- document.getElementById('l'+i).textContent=Math.round(dirAngle(d[0],d[1]))+'°'});
 
 // Nothing is sent until you touch something, so opening the page never moves the lights.
 setInterval(()=>{if(touched&&pos!==sent){sent=pos;
