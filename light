@@ -39,12 +39,9 @@ body{background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;display
 #main{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
 .bar{display:flex;justify-content:space-between;align-items:center;color:var(--mut)}
 button{font:inherit;padding:8px 16px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
-#dimmer-panel{display:flex;align-items:stretch;justify-content:center;width:72px;min-height:0;box-sizing:border-box;background:var(--card);padding:8px 10px;border:none;border-radius:0}
-#dimmer{--fill:100%;-webkit-appearance:none;appearance:none;width:100%;height:100%;background:transparent;border:none;padding:0;cursor:pointer;writing-mode:bt-lr;direction:rtl;}
-#dimmer::-webkit-slider-runnable-track{width:100%;height:100%;background:linear-gradient(to top,#000 0%,#000 var(--fill),#fff var(--fill),#fff 100%);border:none;border-radius:0}
-#dimmer::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:0;height:0;border:none;background:transparent;box-shadow:none}
-#dimmer::-moz-range-track{width:100%;height:100%;background:linear-gradient(to top,#000 0%,#000 var(--fill),#fff var(--fill),#fff 100%);border:none;border-radius:0}
-#dimmer::-moz-range-thumb{width:0;height:0;border:none;background:transparent;box-shadow:none}
+#dimmer-panel{display:flex;align-items:stretch;justify-content:center;width:78px;height:100%;background:#000;border:none;border-radius:0;padding:0;box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none}
+#dimmer-track{position:relative;width:100%;height:100%;min-height:240px;background:#000;cursor:ns-resize;overflow:hidden;touch-action:none}
+#dimmer-fill{position:absolute;left:0;right:0;bottom:0;height:0;background:#fff}
 #stage{flex:1;min-height:0;container-type:size;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none}
 #circle{position:relative;width:min(92cqw,92cqh);aspect-ratio:1;border-radius:50%;background:var(--card)}
 #circle>svg{width:100%;height:100%;display:block}  /* grid only; not the arrow */
@@ -57,7 +54,9 @@ button{font:inherit;padding:8px 16px;border:1px solid var(--bd);border-radius:8p
 #pt.lim{color:var(--fg);font-weight:600}
 </style></head><body>
 <div id="app">
-  <div id="dimmer-panel"><input id="dimmer" type="range" min="0" max="100" step="1" value="0" aria-label="Dimmer level"></div>
+  <div id="dimmer-panel">
+    <div id="dimmer-track" aria-label="Dimmer level"><div id="dimmer-fill"></div></div>
+  </div>
   <div id="main">
     <div class="bar"><span id="pt">Pan 0° · Tilt 0°</span><button id="zero">Center</button></div>
     <div id="stage"><div id="circle">
@@ -76,17 +75,20 @@ button{font:inherit;padding:8px 16px;border:1px solid var(--bd);border-radius:8p
 <script>
 const C=__CFG__,stage=document.getElementById('stage'),circle=document.getElementById('circle'),
  dot=document.getElementById('dot'),arrow=document.getElementById('arrow'),pt=document.getElementById('pt'),
- dimmerInput=document.getElementById('dimmer');
+ dimmerTrack=document.getElementById('dimmer-track'),dimmerFill=document.getElementById('dimmer-fill');
 const clampPan=p=>Math.min(C.pmax,Math.max(C.pmin,p));
 const clampDimmer=v=>Math.min(1,Math.max(0,Number(v)||0));
 let pos={pan:clampPan(0),tilt:0},dimmer=0,sent=null,drag=false,touched=false;
 
-function setDimmer(v){
-  const p = clampDimmer(v > 1 ? v / 100 : v);
-  dimmer = p;
-  const pct = Math.round(p * 100);
-  dimmerInput.value = pct;
-  dimmerInput.style.setProperty('--fill', `${100 - pct}%`);
+function applyDimmer(value){
+  dimmer=clampDimmer(value);
+  dimmerFill.style.height=`${Math.round(dimmer*100)}%`;
+}
+
+function setDimmerFromPointer(clientY){
+  const rect=dimmerTrack.getBoundingClientRect();
+  const ratio=1-(clientY-rect.top)/rect.height;
+  applyDimmer(ratio);
 }
 
 // Direction of a point on the circle: 0 = right, 90 = bottom, 180 = left, 270 = top.
@@ -121,17 +123,19 @@ function fromEvent(e){const r=circle.getBoundingClientRect();
 stage.onpointerdown=e=>{drag=touched=true;stage.setPointerCapture(e.pointerId);fromEvent(e)};
 stage.onpointermove=e=>{if(drag)fromEvent(e)};
 stage.onpointerup=stage.onpointercancel=()=>{drag=false};
-document.getElementById('zero').onclick=()=>{touched=true;pos={pan:pos.pan,tilt:0};render(false)};
+document.getElementById('zero').onclick=()=>{touched=true;pos={pan:0,tilt:0};render(false)};
 [[1,0],[0,1],[-1,0],[0,-1]].forEach((d,i)=>{
  document.getElementById('l'+i).textContent=Math.round(dirAngle(d[0],d[1]))+'°'});
-dimmerInput.oninput=()=>{setDimmer(Number(dimmerInput.value));};
+dimmerTrack.onpointerdown=e=>{dimmerTrack.setPointerCapture(e.pointerId);setDimmerFromPointer(e.clientY)};
+dimmerTrack.onpointermove=e=>{if(e.buttons||e.pressure){setDimmerFromPointer(e.clientY)}};
+dimmerTrack.onpointerup=dimmerTrack.onpointercancel=()=>{};
 
 setInterval(()=>{const state={pan:pos.pan,tilt:pos.tilt,dimmer};if(JSON.stringify(state)!==JSON.stringify(sent)){sent={...state};fetch('/api/pos',{method:'POST',body:JSON.stringify(state)})}},33);
 fetch('/api/state').then(r=>r.json()).then(s=>{
  if(s.pan!==null&&!touched){pos={pan:clampPan(s.pan),tilt:s.tilt};render(false)}
- if(s.dimmer!==null){setDimmer(s.dimmer)}
+ if(s.dimmer!==null){applyDimmer(s.dimmer)}
 }).catch(()=>{});
-setDimmer(0);
+applyDimmer(0);
 render(false);
 </script></body></html>"""
 
