@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """
-XY pad for aiming moving heads in Lightkey via OSC. Python 3.8+, no dependencies.
+Control pad for moving heads in Lightkey via OSC. Python 3.8+, no dependencies.
 
   python3 lightkey_pad.py
 
 Then open http://localhost:8080 (or http://<this-mac's-IP>:8080 on an iPad).
-In Lightkey, SELECT the fixtures you want to move; the pad controls the selection.
+In Lightkey, SELECT the fixtures you want to control; everything here acts on the selection.
 
-Lightkey listens for OSC on port 21600. Pan is -270..270 by default (a 540 degree head);
-the pad tracks the real pan position and stops at the limits.
-The dot is green for pan 0..+270 (clockwise) and red for 0..-270 (counter-clockwise);
-the arrow shows the pan heading. Lightkey doesn't report
-positions back, so the pad remembers what it last sent. If angles look off, try
---tilt-max, --pan-min/--pan-max, --pan-offset or --pan-flip.
+Top to bottom: dimmer, Center button, the pan/tilt circle, a color row, a gobo row.
+Lightkey listens for OSC on port 21600 and doesn't report positions back, so the pad
+remembers what it last sent. Pan is -270..270 by default (a 540 degree head) and stops at
+the limits. The dot is green for pan 0..+270 and red for 0..-270; the arrow points the
+way the head is facing. If angles look off, try --tilt-max, --pan-min/--pan-max,
+--pan-offset or --pan-flip. If colors/gobos pick the wrong slot, try --color-first /
+--gobo-first (value sent for button 1) or --option-int.
 """
 import argparse, json, socket, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,10 @@ def osc_float(address, value):
     return pad4(address.encode()) + pad4(b",f") + struct.pack(">f", value)
 
 
+def osc_int(address, value):
+    return pad4(address.encode()) + pad4(b",i") + struct.pack(">i", int(value))
+
+
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Lightkey Pad</title>
@@ -35,14 +40,14 @@ PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;
  padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
-#app{display:flex;align-items:stretch;gap:18px;flex:1;min-height:0}
-#main{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
-.bar{display:flex;justify-content:space-between;align-items:center;color:var(--mut)}
 button{font:inherit;padding:8px 16px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
-#dimmer-panel{display:flex;align-items:stretch;justify-content:center;width:78px;height:100%;background:#000;border:none;border-radius:0;padding:0;box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none}
-#dimmer-track{position:relative;width:100%;height:100%;min-height:240px;background:#000;cursor:ns-resize;overflow:hidden;touch-action:none}
-#dimmer-fill{position:absolute;left:0;right:0;bottom:0;height:0;background:#fff}
-#stage{flex:1;min-height:0;container-type:size;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.row{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px}
+.row>span:first-child{width:48px;flex:none}
+#dimval{min-width:38px;text-align:right}
+#track{flex:1;height:44px;position:relative;background:var(--card);border:1px solid var(--bd);border-radius:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--fg);opacity:.8}
+#centerrow{display:flex;justify-content:center}
+#stage{flex:1;min-width:0;min-height:0;container-type:size;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none}
 #circle{position:relative;width:min(92cqw,92cqh);aspect-ratio:1;border-radius:50%;background:var(--card)}
 #circle>svg{width:100%;height:100%;display:block}  /* grid only; not the arrow */
 #dot{position:absolute;width:0;height:0;pointer-events:none;color:var(--ok)}
@@ -51,46 +56,50 @@ button{font:inherit;padding:8px 16px;border:1px solid var(--bd);border-radius:8p
  opacity:.92;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 #dot.lim #ball{box-shadow:0 0 0 4px var(--fg),0 2px 10px rgba(0,0,0,.35)}
 #arrow{position:absolute;left:0;top:-10px;transform-origin:0 50%}
-#pt.lim{color:var(--fg);font-weight:600}
+.strip{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;padding:2px;scrollbar-width:none;touch-action:pan-x}
+.strip::-webkit-scrollbar{display:none}
+.strip button{flex:0 0 auto;min-width:40px;height:44px;padding:0 6px}
+.strip button.sel{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 </style></head><body>
-<div id="app">
-  <div id="dimmer-panel">
-    <div id="dimmer-track" aria-label="Dimmer level"><div id="dimmer-fill"></div></div>
-  </div>
-  <div id="main">
-    <div class="bar"><span id="pt">Pan 0° · Tilt 0°</span><button id="zero">Center</button></div>
-    <div id="stage"><div id="circle">
-    <svg viewBox="-100 -100 200 200"><g fill="none" stroke="var(--bd)" stroke-width="0.8">
-    <circle r="99"/><circle r="74"/><circle r="49"/><circle r="25"/>
-    <line x1="-99" y1="0" x2="99" y2="0"/><line x1="0" y1="-99" x2="0" y2="99"/></g>
-    <g fill="var(--mut)" font-size="7" text-anchor="middle" dominant-baseline="middle">
-    <text id="l0" x="88" y="0"></text><text id="l1" x="0" y="88"></text>
-    <text id="l2" x="-88" y="0"></text><text id="l3" x="0" y="-88"></text></g></svg>
-    <div id="dot"><div id="ball"></div>
-    <svg id="arrow" width="56" height="20" viewBox="0 0 56 20"><path d="M23 10H49M40 2L49 10L40 18" fill="none"
-     stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
-    <div class="bar"><span>Drag to aim the fixtures selected in Lightkey</span></div>
-  </div>
-</div>
+<div class="row"><span>Dimmer</span><div id="track"><div id="fill"></div></div><span id="dimval">0%</span></div>
+<div id="centerrow"><button id="zero">Center</button></div>
+<div id="stage"><div id="circle">
+<svg viewBox="-100 -100 200 200"><g fill="none" stroke="var(--bd)" stroke-width="0.8">
+<circle r="99"/><circle r="74"/><circle r="49"/><circle r="25"/>
+<line x1="-99" y1="0" x2="99" y2="0"/><line x1="0" y1="-99" x2="0" y2="99"/></g>
+<g fill="var(--mut)" font-size="7" text-anchor="middle" dominant-baseline="middle">
+<text id="l0" x="88" y="0"></text><text id="l1" x="0" y="88"></text>
+<text id="l2" x="-88" y="0"></text><text id="l3" x="0" y="-88"></text></g></svg>
+<div id="dot"><div id="ball"></div>
+<svg id="arrow" width="56" height="20" viewBox="0 0 56 20"><path d="M23 10H49M40 2L49 10L40 18" fill="none"
+ stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+<div class="row"><span>Color</span><div class="strip" id="colors"></div></div>
+<div class="row"><span>Gobo</span><div class="strip" id="gobos"></div></div>
 <script>
 const C=__CFG__,stage=document.getElementById('stage'),circle=document.getElementById('circle'),
- dot=document.getElementById('dot'),arrow=document.getElementById('arrow'),pt=document.getElementById('pt'),
- dimmerTrack=document.getElementById('dimmer-track'),dimmerFill=document.getElementById('dimmer-fill');
+ dot=document.getElementById('dot'),arrow=document.getElementById('arrow');
 const clampPan=p=>Math.min(C.pmax,Math.max(C.pmin,p));
-const clampDimmer=v=>Math.min(1,Math.max(0,Number(v)||0));
-let pos={pan:clampPan(0),tilt:0},dimmer=0,sent=null,drag=false,touched=false;
 
-function applyDimmer(value){
-  dimmer=clampDimmer(value);
-  dimmerFill.style.height=`${Math.round(dimmer*100)}%`;
-}
+// ---- dimmer (horizontal bar) ----
+const track=document.getElementById('track'),fill=document.getElementById('fill'),dimval=document.getElementById('dimval');
+let dimLevel=0,dimSent=null,dimTouched=false,dimDrag=false;
+function setDim(v){dimLevel=Math.min(1,Math.max(0,v));fill.style.width=dimLevel*100+'%';dimval.textContent=Math.round(dimLevel*100)+'%'}
+function dimFromEvent(e){const r=track.getBoundingClientRect();setDim((e.clientX-r.left)/r.width)}
+track.onpointerdown=e=>{dimDrag=dimTouched=true;track.setPointerCapture(e.pointerId);dimFromEvent(e)};
+track.onpointermove=e=>{if(dimDrag)dimFromEvent(e)};
+track.onpointerup=track.onpointercancel=()=>{dimDrag=false};
+setInterval(()=>{if(dimTouched&&dimLevel!==dimSent){dimSent=dimLevel;
+ fetch('/api/dimmer',{method:'POST',body:JSON.stringify({value:dimLevel})})}},33);
 
-function setDimmerFromPointer(clientY){
-  const rect=dimmerTrack.getBoundingClientRect();
-  const ratio=1-(clientY-rect.top)/rect.height;
-  applyDimmer(ratio);
-}
+// ---- color and gobo rows ----
+function mark(key,i){document.querySelectorAll('#'+key+'s button').forEach((b,j)=>b.classList.toggle('sel',j===i))}
+function build(key,n){const el=document.getElementById(key+'s');
+ for(let i=0;i<n;i++){const b=document.createElement('button');b.textContent=i+1;
+  b.onclick=()=>{mark(key,i);fetch('/api/'+key,{method:'POST',body:JSON.stringify({index:i})})};el.appendChild(b)}}
+build('color',C.ncolors);build('gobo',C.ngobos);
 
+// ---- pan/tilt circle ----
+let pos={pan:clampPan(0),tilt:0},sent=null,drag=false,touched=false;
 // Direction of a point on the circle: 0 = right, 90 = bottom, 180 = left, 270 = top.
 function dirAngle(dx,dy){let a=Math.atan2(dy,dx)*180/Math.PI;if(C.flip)a=-a;return((a+C.poff)%360+360)%360}
 // Inverse: screen angle (radians) for a pan value.
@@ -106,11 +115,10 @@ function nextPan(d,last){
  return{pan:c,lim:false}}
 
 function render(lim){
- const r=pos.tilt/C.tmax*50,a=screenAngle(pos.pan),neg=pos.pan<0;
+ const r=pos.tilt/C.tmax*50,a=screenAngle(pos.pan);
  dot.style.left=(50+r*Math.cos(a))+'%';dot.style.top=(50+r*Math.sin(a))+'%';
- arrow.style.transform='rotate('+(a*180/Math.PI)+'deg)';  // points the way the head is facing
- dot.classList.toggle('neg',neg);dot.classList.toggle('lim',lim);pt.classList.toggle('lim',lim);
- pt.textContent=`Pan ${pos.pan.toFixed(0)}° · Tilt ${pos.tilt.toFixed(0)}°`+(lim?' · pan limit':'')}
+ arrow.style.transform='rotate('+(a*180/Math.PI)+'deg)';  // points the way the head is facing (its pan direction)
+ dot.classList.toggle('neg',pos.pan<0);dot.classList.toggle('lim',lim)}
 
 function place(dx,dy){
  const R=circle.getBoundingClientRect().width/2,r=Math.min(Math.hypot(dx,dy),R);
@@ -123,19 +131,19 @@ function fromEvent(e){const r=circle.getBoundingClientRect();
 stage.onpointerdown=e=>{drag=touched=true;stage.setPointerCapture(e.pointerId);fromEvent(e)};
 stage.onpointermove=e=>{if(drag)fromEvent(e)};
 stage.onpointerup=stage.onpointercancel=()=>{drag=false};
-document.getElementById('zero').onclick=()=>{touched=true;pos={pan:0,tilt:0};render(false)};
+document.getElementById('zero').onclick=()=>{touched=true;pos={pan:clampPan(0),tilt:0};render(false)};
 [[1,0],[0,1],[-1,0],[0,-1]].forEach((d,i)=>{
  document.getElementById('l'+i).textContent=Math.round(dirAngle(d[0],d[1]))+'°'});
-dimmerTrack.onpointerdown=e=>{dimmerTrack.setPointerCapture(e.pointerId);setDimmerFromPointer(e.clientY)};
-dimmerTrack.onpointermove=e=>{if(e.buttons||e.pressure){setDimmerFromPointer(e.clientY)}};
-dimmerTrack.onpointerup=dimmerTrack.onpointercancel=()=>{};
 
-setInterval(()=>{const state={pan:pos.pan,tilt:pos.tilt,dimmer};if(JSON.stringify(state)!==JSON.stringify(sent)){sent={...state};fetch('/api/pos',{method:'POST',body:JSON.stringify(state)})}},33);
+// Nothing is sent until you touch something, so opening the page never moves the lights.
+setInterval(()=>{if(touched&&pos!==sent){sent=pos;
+ fetch('/api/pos',{method:'POST',body:JSON.stringify(pos)})}},33);
+// Pick up where the last session left off (the script remembers what it last sent).
 fetch('/api/state').then(r=>r.json()).then(s=>{
  if(s.pan!==null&&!touched){pos={pan:clampPan(s.pan),tilt:s.tilt};render(false)}
- if(s.dimmer!==null){applyDimmer(s.dimmer)}
-}).catch(()=>{});
-applyDimmer(0);
+ if(s.dimmer!==null&&!dimTouched)setDim(s.dimmer);
+ if(s.color!==null)mark('color',s.color);
+ if(s.gobo!==null)mark('gobo',s.gobo)}).catch(()=>{});
 render(false);
 </script></body></html>"""
 
@@ -147,7 +155,15 @@ def main():
     ap.add_argument("--web-port", type=int, default=8080)
     ap.add_argument("--pan-address", default="/fixture/selected/overrides/panAngle")
     ap.add_argument("--tilt-address", default="/fixture/selected/overrides/tiltAngle")  # guessed; confirm
-    ap.add_argument("--dimmer-address", default="/fixture/selected/overrides/dimmer")
+    ap.add_argument("--dimmer-address", default="/fixture/selected/overrides/dimmer")  # guessed; confirm
+    ap.add_argument("--dimmer-max", type=float, default=1.0, help="value sent at full slider (1 for 0-1, 100 for percent)")
+    ap.add_argument("--color-address", default="/fixture/selected/overrides/color1")
+    ap.add_argument("--gobo-address", default="/fixture/selected/overrides/gobo1")
+    ap.add_argument("--colors", type=int, default=15, help="number of color buttons")
+    ap.add_argument("--gobos", type=int, default=9, help="number of gobo buttons")
+    ap.add_argument("--color-first", type=float, default=0, help="value sent for color button 1 (then +1 each)")
+    ap.add_argument("--gobo-first", type=float, default=0, help="value sent for gobo button 1 (then +1 each)")
+    ap.add_argument("--option-int", action="store_true", help="send color/gobo values as integers, not floats")
     ap.add_argument("--pan-min", type=float, default=-270, help="fixture's lowest pan angle")
     ap.add_argument("--pan-max", type=float, default=270, help="fixture's highest pan angle")
     ap.add_argument("--tilt-max", type=float, default=90, help="tilt angle at the circle's edge")
@@ -156,9 +172,12 @@ def main():
     a = ap.parse_args()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    cfg = {"pmin": a.pan_min, "pmax": a.pan_max, "tmax": a.tilt_max, "poff": a.pan_offset, "flip": a.pan_flip}
+    cfg = {"pmin": a.pan_min, "pmax": a.pan_max, "tmax": a.tilt_max, "poff": a.pan_offset, "flip": a.pan_flip,
+           "ncolors": a.colors, "ngobos": a.gobos}
     page = PAGE.replace("__CFG__", json.dumps(cfg)).encode()
-    last = {"pan": None, "tilt": None, "dimmer": None}  # what we last sent, so a reload can resume
+    last = {"pan": None, "tilt": None, "dimmer": None, "color": None, "gobo": None}  # so a reload can resume
+    send_option = osc_int if a.option_int else osc_float
+    options = {"color": (a.color_address, a.color_first), "gobo": (a.gobo_address, a.gobo_first)}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -180,24 +199,31 @@ def main():
         def do_POST(self):
             try:
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                pan = float(b.get("pan", last["pan"] if last["pan"] is not None else 0.0))
-                tilt = float(b.get("tilt", last["tilt"] if last["tilt"] is not None else 0.0))
-                dimmer = float(b.get("dimmer", last["dimmer"] if last["dimmer"] is not None else 0.0))
-                if dimmer > 1.0:
-                    dimmer /= 100.0
-                dimmer = max(0.0, min(1.0, dimmer))
-                sock.sendto(osc_float(a.pan_address, pan), (a.host, a.osc_port))
-                sock.sendto(osc_float(a.tilt_address, tilt), (a.host, a.osc_port))
-                sock.sendto(osc_float(a.dimmer_address, dimmer), (a.host, a.osc_port))
-                last["pan"], last["tilt"], last["dimmer"] = pan, tilt, dimmer
+                key = self.path.rsplit("/", 1)[-1]
+                if key == "dimmer":
+                    v = min(1.0, max(0.0, float(b["value"])))
+                    sock.sendto(osc_float(a.dimmer_address, v * a.dimmer_max), (a.host, a.osc_port))
+                    last["dimmer"] = v
+                elif key in options:
+                    address, first = options[key]
+                    i = int(b["index"])
+                    sock.sendto(send_option(address, first + i), (a.host, a.osc_port))
+                    last[key] = i
+                else:
+                    pan, tilt = float(b["pan"]), float(b["tilt"])
+                    sock.sendto(osc_float(a.pan_address, pan), (a.host, a.osc_port))
+                    sock.sendto(osc_float(a.tilt_address, tilt), (a.host, a.osc_port))
+                    last["pan"], last["tilt"] = pan, tilt
             except (KeyError, ValueError, OSError) as e:
                 print("error:", e)
             self._ok(b"{}", "application/json")
 
     print(f"OSC -> {a.host}:{a.osc_port}")
-    print(f"  pan:  {a.pan_address}  ({a.pan_min} to {a.pan_max}; circle direction 0=right 90=bottom 180=left 270=top)")
-    print(f"  tilt: {a.tilt_address}  (0 at center to {a.tilt_max} at the edge)")
-    print(f"  dimmer: {a.dimmer_address}  (0.0 to 1.0, normalized for Lightkey)")
+    print(f"  pan:    {a.pan_address}  ({a.pan_min} to {a.pan_max}; circle direction 0=right 90=bottom 180=left 270=top)")
+    print(f"  tilt:   {a.tilt_address}  (0 at center to {a.tilt_max} at the edge)")
+    print(f"  dimmer: {a.dimmer_address}  (0 to {a.dimmer_max})")
+    print(f"  color:  {a.color_address}  ({a.colors} buttons, sending {a.color_first:g}, {a.color_first + 1:g}, ...)")
+    print(f"  gobo:   {a.gobo_address}  ({a.gobos} buttons, sending {a.gobo_first:g}, {a.gobo_first + 1:g}, ...)")
     print(f"Open http://localhost:{a.web_port}")
     ThreadingHTTPServer(("0.0.0.0", a.web_port), H).serve_forever()
 
