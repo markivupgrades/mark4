@@ -8,11 +8,22 @@ from datetime import datetime
 
 CENTER_X, CENTER_Y = 982, 632
 
+# 4K scaling: the art was enlarged 168.75% and centered on a 3840x2160 screen
+S = 1.6875
+
+def px(x):
+    """Old left-to-right position -> 4K position"""
+    return x * S + 247.5
+
+def py(y):
+    """Old top-to-bottom position -> 4K position"""
+    return y * S
+
 class Clock:
     def __init__(self):
         self.root = tk.Tk()
         self.root.attributes("-fullscreen", True)
-        self.canvas = tk.Canvas(self.root, width=2560, height=1440)
+        self.canvas = tk.Canvas(self.root, width=3840, height=2160, bg='black', highlightthickness=0)
         self.canvas.pack(fill='both', expand=True)
 
         base_path = "/home/pi/Rolex/png"
@@ -30,7 +41,7 @@ class Clock:
         # }
 
     def draw_static_layers(self):
-        self.canvas.create_image(0, 0, image=self.background_image, anchor='nw')
+        self.canvas.create_image(1920, 1080, image=self.background_image, anchor='center')
         now = datetime.now()
         self.draw_date(now.day)
        
@@ -38,58 +49,58 @@ class Clock:
     def draw_date(self, day):
         # Weekday image logic removed
         # self.load_weekday_image()
-        # self.canvas.create_image(985, 130, image=self.weekday_image, anchor='center')
-        self.canvas.create_text(1397, 637, text=day, font=('Copperplate', 64), fill='black')
-        self.canvas.create_text(1395, 635, text=day, font=('Copperplate', 64), fill='white', anchor='center')
+        # self.canvas.create_image(px(985), py(130), image=self.weekday_image, anchor='center')
+        self.canvas.create_text(px(1397), py(637), text=day, font=('Copperplate', round(64 * S)), fill='black')
+        self.canvas.create_text(px(1395), py(635), text=day, font=('Copperplate', round(64 * S)), fill='white', anchor='center')
 
     def draw_hands(self, hour, minute):
-        x0 = CENTER_X
-        y0 = CENTER_Y
+        x0 = px(CENTER_X)
+        y0 = py(CENTER_Y)
         hour_angle = (hour % 12 + minute / 60) * math.pi / 6
         minute_angle = minute * math.pi / 30
 
-        hour_x = x0 + 310 * math.sin(hour_angle)
-        hour_y = y0 - 310 * math.cos(hour_angle)
-        minute_x = x0 + 520 * math.sin(minute_angle)
-        minute_y = y0 - 520 * math.cos(minute_angle)
+        hour_x = x0 + 310 * S * math.sin(hour_angle)
+        hour_y = y0 - 310 * S * math.cos(hour_angle)
+        minute_x = x0 + 520 * S * math.sin(minute_angle)
+        minute_y = y0 - 520 * S * math.cos(minute_angle)
 
-        self.canvas.create_line(x0, y0, hour_x, hour_y, width=42, fill='white', capstyle=tk.ROUND, tags='hands')
+        self.canvas.create_line(x0, y0, hour_x, hour_y, width=42*S, fill='white', capstyle=tk.ROUND, tags='hands')
         self.canvas.create_line(
             x0 + (hour_x - x0) * ((310 - 60) / 310),
             y0 + (hour_y - y0) * ((310 - 60) / 310),
             x0 + (hour_x - x0) * ((310 - 15) / 310),
             y0 + (hour_y - y0) * ((310 - 15) / 310),
-            fill='gray30', width=10, capstyle=tk.ROUND, tags='hands'
+            fill='gray30', width=10*S, capstyle=tk.ROUND, tags='hands'
         )
 
-        self.canvas.create_line(x0, y0, minute_x, minute_y, width=25, fill='white', capstyle=tk.ROUND, tags='hands')
+        self.canvas.create_line(x0, y0, minute_x, minute_y, width=25*S, fill='white', capstyle=tk.ROUND, tags='hands')
         self.canvas.create_line(
             x0 + (minute_x - x0) * ((520 - 70) / 520),
             y0 + (minute_y - y0) * ((520 - 70) / 520),
             x0 + (minute_x - x0) * ((520 - 20) / 520),
             y0 + (minute_y - y0) * ((520 - 20) / 520),
-            fill='gray30', width=9, capstyle=tk.ROUND, tags='hands'
+            fill='gray30', width=9*S, capstyle=tk.ROUND, tags='hands'
         )
 
-        self.canvas.create_oval(x0-44, y0-44, x0+44, y0+44, fill='#FCF2E3', tags='hands')
-        self.canvas.create_oval(x0-38, y0-38, x0+38, y0+38, fill='black', tags='hands')
-        self.canvas.create_oval(x0-34, y0-34, x0+34, y0+34, fill='white', tags='hands')
+        self.canvas.create_oval(x0-44*S, y0-44*S, x0+44*S, y0+44*S, fill='#FCF2E3', tags='hands')
+        self.canvas.create_oval(x0-38*S, y0-38*S, x0+38*S, y0+38*S, fill='black', tags='hands')
+        self.canvas.create_oval(x0-34*S, y0-34*S, x0+34*S, y0+34*S, fill='white', tags='hands')
 
     def draw_second_hand(self, second):
         angle = math.radians(second * 6)
-        x0 = CENTER_X - 4
-        y0 = CENTER_Y + 4
-        x = x0 + 542 * math.sin(angle)
-        y = y0 - 542 * math.cos(angle)
+        x0 = px(CENTER_X - 4)
+        y0 = py(CENTER_Y + 4)
+        x = x0 + 542 * S * math.sin(angle)
+        y = y0 - 542 * S * math.cos(angle)
 
-        self.canvas.create_line(x0, y0, x, y, width=8, fill='white', capstyle=tk.ROUND, tags='second_hand')
+        self.canvas.create_line(x0, y0, x, y, width=8*S, fill='white', capstyle=tk.ROUND, tags='second_hand')
 
         marker_start_x = x0 + (x - x0) * ((542 - 67) / 542)
         marker_start_y = y0 + (y - y0) * ((542 - 67) / 542)
         marker_end_x = x0 + (x - x0) * ((542 - 15) / 542)
         marker_end_y = y0 + (y - y0) * ((542 - 15) / 542)
 
-        self.canvas.create_line(marker_start_x, marker_start_y, marker_end_x, marker_end_y, fill='gray30', width=5, capstyle=tk.ROUND, tags='second_hand')
+        self.canvas.create_line(marker_start_x, marker_start_y, marker_end_x, marker_end_y, fill='gray30', width=5*S, capstyle=tk.ROUND, tags='second_hand')
 
     def update_clock(self):
         now = datetime.now()

@@ -8,11 +8,48 @@ from datetime import datetime
 
 CENTER_X, CENTER_Y = 989, 632
 
+# ---- 4K scaling: layout below is still written in the old 1920x1280 numbers ----
+S = 1.6875
+OFFSET_X = 247.5   # centers the enlarged face on a 3840x2160 screen
+
+class ScaledCanvas(tk.Canvas):
+    """A Canvas that enlarges positions, line widths and fonts as they are drawn."""
+    def __init__(self, master, offset_x=OFFSET_X, **kw):
+        self.offset_x = offset_x
+        kw.update(highlightthickness=0)
+        super().__init__(master, **kw)
+
+    def _pts(self, c):
+        return [v * S + (self.offset_x if i % 2 == 0 else 0) for i, v in enumerate(c)]
+
+    def _opts(self, kw):
+        if 'width' in kw:
+            kw['width'] = kw['width'] * S
+        if 'font' in kw:
+            f = kw['font']
+            kw['font'] = (f[0], round(f[1] * S)) + tuple(f[2:])
+        return kw
+
+    def create_line(self, *c, **kw):
+        return super().create_line(*self._pts(c), **self._opts(kw))
+
+    def create_oval(self, *c, **kw):
+        return super().create_oval(*self._pts(c), **self._opts(kw))
+
+    def create_text(self, *c, **kw):
+        return super().create_text(*self._pts(c), **self._opts(kw))
+
+    def create_image(self, x, y, **kw):
+        if (x, y) == (0, 0):   # the clock face: center it on the screen
+            kw['anchor'] = 'center'
+            return super().create_image(1920, 1080, **kw)
+        return super().create_image(*self._pts((x, y)), **kw)
+
 class Clock:
     def __init__(self):
         self.root = tk.Tk()
         self.root.attributes("-fullscreen", True)
-        self.canvas = tk.Canvas(self.root, width=2560, height=1440)
+        self.canvas = ScaledCanvas(self.root, width=3840, height=2160, bg='black')
         self.canvas.pack(fill='both', expand=True)
 
         # 🔧 Use absolute paths for all images

@@ -8,26 +8,71 @@ from datetime import datetime
 
 CENTER_X, CENTER_Y = 989, 632
 
+# ---- 4K scaling: layout below is still written in the old 1920x1280 numbers ----
+S = 1.6875
+OFFSET_X = 247.5   # centers the enlarged face on a 3840x2160 screen
+
+class ScaledCanvas(tk.Canvas):
+    """A Canvas that enlarges positions, line widths and fonts as they are drawn."""
+    def __init__(self, master, offset_x=OFFSET_X, **kw):
+        self.offset_x = offset_x
+        kw.update(highlightthickness=0)
+        super().__init__(master, **kw)
+
+    def _pts(self, c):
+        return [v * S + (self.offset_x if i % 2 == 0 else 0) for i, v in enumerate(c)]
+
+    def _opts(self, kw):
+        if 'width' in kw:
+            kw['width'] = kw['width'] * S
+        if 'font' in kw:
+            f = kw['font']
+            kw['font'] = (f[0], round(f[1] * S)) + tuple(f[2:])
+        return kw
+
+    def create_line(self, *c, **kw):
+        return super().create_line(*self._pts(c), **self._opts(kw))
+
+    def create_oval(self, *c, **kw):
+        return super().create_oval(*self._pts(c), **self._opts(kw))
+
+    def create_text(self, *c, **kw):
+        return super().create_text(*self._pts(c), **self._opts(kw))
+
+    def create_image(self, x, y, **kw):
+        if (x, y) == (0, 0):   # the clock face: center it on the screen
+            kw['anchor'] = 'center'
+            return super().create_image(1920, 1080, **kw)
+        return super().create_image(*self._pts((x, y)), **kw)
+
 class Clock:
     def __init__(self):
         self.root = tk.Tk()
         self.root.attributes("-fullscreen", True)
-        self.canvas = tk.Canvas(self.root, width=2560, height=1440)
+        self.canvas = ScaledCanvas(self.root, width=3840, height=2160, bg='black')
         self.canvas.pack(fill='both', expand=True)
 
-        # Absolute path for background
+        # 🔧 Use absolute paths for all images
         base_path = "/home/pi/Rolex/png"
         self.background_image = tk.PhotoImage(file=os.path.join(base_path, "RolexPALM.png"))
 
-    # Draw static layers that are behind hands
     def draw_static_layers(self):
         self.canvas.create_image(0, 0, image=self.background_image, anchor='nw')
+        # self.draw_clock_face()  # ❌ Commented out to remove dial numbers
         now = datetime.now()
         self.draw_date(now.day)
+        self.draw_center_ovals()
 
-    def draw_date(self, day):
-        self.canvas.create_text(1411, 645, text=day, font=('Copperplate', 64), fill='#FCF2E3')
-        self.canvas.create_text(1409, 643, text=day, font=('Copperplate', 64), fill='black', anchor='center')
+    def draw_clock_face(self):
+        x0 = 986
+        y0 = 632
+        radius = 498
+        for i in range(1, 13):
+            if i not in [12, 3, 6, 9]:
+                angle = i * math.pi / 6
+                x = x0 + radius * 0.8 * math.sin(angle)
+                y = y0 - radius * 0.8 * math.cos(angle)
+                self.canvas.create_text(x, y, text=str(i), font=('Helvetica', 24, 'bold'))
 
     def draw_center_ovals(self):
         x0 = 988
@@ -36,8 +81,10 @@ class Clock:
         self.canvas.create_oval(x0-38, y0-38, x0+38, y0+38, fill='black')
         self.canvas.create_oval(x0-34, y0-34, x0+34, y0+34, fill='white')
 
+    def draw_date(self, day):
+        self.canvas.create_text(1411, 645, text=day, font=('Copperplate', 64), fill='#FCF2E3')
+        self.canvas.create_text(1409, 643, text=day, font=('Copperplate', 64), fill='black', anchor='center')
 
-    # Draw hour and minute hands
     def draw_hands(self, hour, minute):
         x0 = 988
         y0 = 635
@@ -49,7 +96,6 @@ class Clock:
         minute_x = x0 + 520 * math.sin(minute_angle)
         minute_y = y0 - 520 * math.cos(minute_angle)
 
-        # Hour hand
         self.canvas.create_line(x0, y0, hour_x, hour_y, width=42, fill='white', capstyle=tk.ROUND, tags='main_hands')
         self.canvas.create_line(
             x0 + (hour_x - x0) * ((310 - 60) / 310),
@@ -59,7 +105,6 @@ class Clock:
             fill='gray30', width=10, capstyle=tk.ROUND, tags='main_hands'
         )
 
-        # Minute hand
         self.canvas.create_line(x0, y0, minute_x, minute_y, width=25, fill='white', capstyle=tk.ROUND, tags='main_hands')
         self.canvas.create_line(
             x0 + (minute_x - x0) * ((520 - 70) / 520),
@@ -73,10 +118,8 @@ class Clock:
         self.canvas.delete('main_hands')
         now = datetime.now()
         self.draw_hands(now.hour, now.minute)
-        self.draw_center_ovals()  # ✅ Draw on top of hands
         self.root.after(1000, self.update_main_hands)
 
-    # Draw second hand
     def draw_second_hand(self):
         now = datetime.now()
         seconds = now.second + now.microsecond / 1_000_000
@@ -99,7 +142,6 @@ class Clock:
     def update_second_hand(self):
         self.canvas.delete('second_hand')
         self.draw_second_hand()
-        self.draw_center_ovals()  # ✅ Draw on top of second hand
         self.root.after(50, self.update_second_hand)
 
     def exit_clock(self):

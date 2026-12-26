@@ -4,7 +4,9 @@ import pygame
 import sys
 
 # Screen dimensions
-WIDTH, HEIGHT = 1920, 1280
+WIDTH, HEIGHT = 3840, 2160
+FACE_W = 3240          # the 3:2 area inside the mat
+S = 1.6875             # text enlargement
 
 class MessageDisplay:
     def __init__(self, message, font_name, size, color, background):
@@ -15,8 +17,9 @@ class MessageDisplay:
         pygame.display.set_caption("Message Display")
 
         self.background_image = pygame.image.load(f"/home/pi/Rolex/png/{background}.png")
-        self.background_image = pygame.transform.scale(self.background_image, (WIDTH, HEIGHT))
+        self.background_image = pygame.transform.scale(self.background_image, (FACE_W, HEIGHT))
 
+        size = round(size * S)
         font_path = pygame.font.match_font(font_name)
         self.font = pygame.font.Font(font_path, size) if font_path else pygame.font.Font(None, size)
 
@@ -27,16 +30,16 @@ class MessageDisplay:
         self.run()
 
     def draw_screen(self):
-        self.screen.blit(self.background_image, (0, 0))
+        self.screen.blit(self.background_image, ((WIDTH - FACE_W) // 2, 0))
 
-        text_height = len(self.rendered_messages) * (self.rendered_messages[0].get_rect().height + 10)
-        y = HEIGHT // 2 - text_height // 2 - 20
+        text_height = len(self.rendered_messages) * (self.rendered_messages[0].get_rect().height + round(10 * S))
+        y = HEIGHT // 2 - text_height // 2 - round(20 * S)
         for msg in self.rendered_messages:
             text_rect = msg.get_rect()
             text_rect.centerx = WIDTH // 2
             text_rect.y = y
             self.screen.blit(msg, text_rect)
-            y += text_rect.height + 10
+            y += text_rect.height + round(10 * S)
 
         pygame.display.flip()
 

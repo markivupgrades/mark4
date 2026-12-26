@@ -3,15 +3,52 @@
 import tkinter as tk
 import time
 import math
-import os  # ✅ For absolute path handling
+import os  # ✅ Added for absolute path handling
 
 CENTER_X, CENTER_Y = 984, 635
+
+# ---- 4K scaling: layout below is still written in the old 1920x1280 numbers ----
+S = 1.6875
+OFFSET_X = 247.5   # centers the enlarged face on a 3840x2160 screen
+
+class ScaledCanvas(tk.Canvas):
+    """A Canvas that enlarges positions, line widths and fonts as they are drawn."""
+    def __init__(self, master, offset_x=OFFSET_X, **kw):
+        self.offset_x = offset_x
+        kw.update(highlightthickness=0)
+        super().__init__(master, **kw)
+
+    def _pts(self, c):
+        return [v * S + (self.offset_x if i % 2 == 0 else 0) for i, v in enumerate(c)]
+
+    def _opts(self, kw):
+        if 'width' in kw:
+            kw['width'] = kw['width'] * S
+        if 'font' in kw:
+            f = kw['font']
+            kw['font'] = (f[0], round(f[1] * S)) + tuple(f[2:])
+        return kw
+
+    def create_line(self, *c, **kw):
+        return super().create_line(*self._pts(c), **self._opts(kw))
+
+    def create_oval(self, *c, **kw):
+        return super().create_oval(*self._pts(c), **self._opts(kw))
+
+    def create_text(self, *c, **kw):
+        return super().create_text(*self._pts(c), **self._opts(kw))
+
+    def create_image(self, x, y, **kw):
+        if (x, y) == (0, 0):   # the clock face: center it on the screen
+            kw['anchor'] = 'center'
+            return super().create_image(1920, 1080, **kw)
+        return super().create_image(*self._pts((x, y)), **kw)
 
 class Clock:
     def __init__(self):
         self.root = tk.Tk()
         self.root.attributes("-fullscreen", True)
-        self.canvas = tk.Canvas(self.root, width=1920, height=1080)
+        self.canvas = ScaledCanvas(self.root, width=3840, height=2160, bg='black')
         self.canvas.pack(fill='both', expand=True)
 
         # 🔧 Use absolute path for background image
@@ -33,12 +70,10 @@ class Clock:
         minute_x = x0 + 550 * math.sin(minute_angle)
         minute_y = y0 - 550 * math.cos(minute_angle)
 
-        # Hour hand
         self.canvas.create_line(x0, y0, hour_x, hour_y, width=54, fill='black', capstyle=tk.ROUND, tags='main_hands')
         self.canvas.create_line(x0, y0, hour_x, hour_y, width=50, fill='white', capstyle=tk.ROUND, tags='main_hands')
         self.canvas.create_oval(hour_x-10, hour_y-10, hour_x+10, hour_y+10, fill='gray', tags='main_hands')
 
-        # Minute hand
         self.canvas.create_line(x0, y0, minute_x, minute_y, width=29, fill='black', capstyle=tk.ROUND, tags='main_hands')
         self.canvas.create_line(x0, y0, minute_x, minute_y, width=25, fill='white', capstyle=tk.ROUND, tags='main_hands')
 
@@ -50,19 +85,14 @@ class Clock:
         self.canvas.delete('main_hands')
         now = time.localtime()
         self.draw_hands(now.tm_hour, now.tm_min)
-        self.canvas.tag_raise('center_dot')
         self.root.after(1000, self.update_main_hands)
 
     def draw_center_ovals(self):
         x0 = CENTER_X
         y0 = CENTER_Y
-        # 🟢 Base center rings
-        self.canvas.create_oval(x0-44, y0-44, x0+44, y0+44, fill='white', tags='center_dot')
-        self.canvas.create_oval(x0-38, y0-38, x0+38, y0+38, fill='black', tags='center_dot')
-        self.canvas.create_oval(x0-34, y0-34, x0+34, y0+34, fill='white', tags='center_dot')
-
-        # 🔴 Red seconds pivot (small topmost dot)
-        self.canvas.create_oval(x0-7, y0-7, x0+7, y0+7, fill='red', outline='black', width=2, tags='center_dot')
+        self.canvas.create_oval(x0-44, y0-44, x0+44, y0+44, fill='white')
+        self.canvas.create_oval(x0-38, y0-38, x0+38, y0+38, fill='black')
+        self.canvas.create_oval(x0-34, y0-34, x0+34, y0+34, fill='white')
 
     def draw_second_hand(self):
         now = time.localtime()
@@ -73,11 +103,9 @@ class Clock:
         second_x = x0 + 560 * math.sin(second_angle)
         second_y = y0 - 560 * math.cos(second_angle)
 
-        # Second hand (black underlay + white overlay)
         self.canvas.create_line(x0, y0, second_x, second_y, width=10, fill='black', capstyle=tk.ROUND, tags='second_hand')
         self.canvas.create_line(x0, y0, second_x, second_y, width=8, fill='white', capstyle=tk.ROUND, tags='second_hand')
 
-        # Small tip oval at the end of the second hand
         second_oval_x = second_x - 10 * math.sin(second_angle)
         second_oval_y = second_y + 10 * math.cos(second_angle)
         self.canvas.create_oval(second_oval_x-2, second_oval_y-2, second_oval_x+2, second_oval_y+2, fill='gray', tags='second_hand')
@@ -85,16 +113,15 @@ class Clock:
     def update_second_hand(self):
         self.canvas.delete('second_hand')
         self.draw_second_hand()
-        self.canvas.tag_raise('center_dot')  # 🔼 Always keep center (and red dot) on top
         self.root.after(50, self.update_second_hand)
 
     def exit_clock(self):
         self.root.destroy()
 
     def run(self):
+        self.draw_static_layers()
         self.update_main_hands()
         self.update_second_hand()
-        self.draw_static_layers()
         self.root.after(3600000, self.exit_clock)
         self.root.mainloop()
 
