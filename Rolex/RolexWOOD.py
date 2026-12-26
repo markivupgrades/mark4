@@ -6,7 +6,8 @@ import math
 from datetime import datetime
 import os
 
-CENTER_X, CENTER_Y = 989, 632
+# One pivot for the cap and all hands. Bigger X = right, smaller Y = up
+CENTER_X, CENTER_Y = 981, 631
 
 # 4K scaling: the art was enlarged 168.75% and centered on a 3840x2160 screen
 S = 1.6875
@@ -47,8 +48,8 @@ class Clock:
 
 
     def draw_center_ovals(self):
-        x0 = px(980)
-        y0 = py(632)
+        x0 = px(CENTER_X)
+        y0 = py(CENTER_Y)
         self.canvas.create_oval(x0-44*S, y0-44*S, x0+44*S, y0+44*S, fill='#FCF2E3')
         self.canvas.create_oval(x0-38*S, y0-38*S, x0+38*S, y0+38*S, fill='black')
         self.canvas.create_oval(x0-34*S, y0-34*S, x0+34*S, y0+34*S, fill='black')
@@ -59,8 +60,8 @@ class Clock:
         self.canvas.create_text(px(1385), py(632), text=day, font=('Copperplate', round(64 * S)), fill='#FCF2E3', anchor='center')
 
     def draw_hands(self, hour, minute):
-        x0 = px(980)
-        y0 = py(632)
+        x0 = px(CENTER_X)
+        y0 = py(CENTER_Y)
         hour_angle = (hour % 12 + minute / 60) * math.pi / 6
         minute_angle = minute * math.pi / 30
 
@@ -98,8 +99,8 @@ class Clock:
         seconds = now.second + now.microsecond / 1_000_000
         angle = math.radians(seconds * 6)
 
-        second_center_x = px(CENTER_X - 4)
-        second_center_y = py(CENTER_Y + 4)
+        second_center_x = px(CENTER_X)
+        second_center_y = py(CENTER_Y)
         second_x = second_center_x + 542 * S * math.sin(angle)
         second_y = second_center_y - 542 * S * math.cos(angle)
 

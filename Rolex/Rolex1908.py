@@ -91,9 +91,9 @@ class Clock:
 
     def draw_second_hand(self):
         second_center_x = CENTER_X - 4
-        second_center_y = CENTER_Y + 342
-        second_x = second_center_x + 200 * math.sin(math.radians(self.second_angle))
-        second_y = second_center_y - 200 * math.cos(math.radians(self.second_angle))
+        second_center_y = CENTER_Y + 337
+        second_x = second_center_x + 180 * math.sin(math.radians(self.second_angle))
+        second_y = second_center_y - 180 * math.cos(math.radians(self.second_angle))
 
         self.canvas.delete('second_hand')
         self.canvas.create_line(second_center_x, second_center_y, second_x, second_y, width=8, fill='black', capstyle=tk.ROUND, tags='second_hand')
