@@ -113,8 +113,9 @@ def save_config(config):
     except Exception as e:
         app.logger.error(f"Failed to save config atomically: {e}")
 
+def regenerate_image_order(blend_ratio=0.6, cutoff_days=90):
+    import time, random, math
 
-def regenerate_image_order():
     folder_path = os.path.join(UPLOAD_ROOT, 'main')
     if not os.path.exists(folder_path):
         return
@@ -124,17 +125,70 @@ def regenerate_image_order():
         if not f.startswith('.') and os.path.isfile(os.path.join(folder_path, f))
     ]
 
-    # 🌱 Seed with time for entropy
-    random.seed(time.time())
-    random.shuffle(images)
+    config = load_config()
+    weighted = config.get('weighted_shuffle', False)
 
+    if not weighted:
+        # 🌱 Non‑weighted: pure random shuffle
+        random.seed(time.time())
+        random.shuffle(images)
+        order = images
+    else:
+        # Weighted shuffle logic (your existing code)
+        now = time.time()
+        cutoff_secs = cutoff_days * 86400
+
+        recent_images, archive_images = [], []
+        for img in images:
+            path = os.path.join(folder_path, img)
+            try:
+                mtime = os.path.getmtime(path)
+                age = now - mtime
+                if age <= cutoff_secs:
+                    recent_images.append(img)
+                else:
+                    archive_images.append(img)
+            except Exception:
+                archive_images.append(img)
+
+        def weight(img):
+            try:
+                mtime = os.path.getmtime(os.path.join(folder_path, img))
+                age = now - mtime
+                return math.exp(-age / cutoff_secs)
+            except Exception:
+                return 0.5
+
+        weighted_recent = [(random.random() * weight(img), img) for img in recent_images]
+        weighted_recent.sort(reverse=True)
+        recent_order = [img for _, img in weighted_recent]
+
+        archive_order = archive_images[:]
+        random.shuffle(archive_order)
+
+        n_recent = int(len(images) * blend_ratio)
+        n_archive = len(images) - n_recent
+        recent_order = recent_order[:n_recent]
+        archive_order = archive_order[:n_archive]
+
+        blended = []
+        while recent_order or archive_order:
+            if recent_order:
+                blended.append(recent_order.pop(0))
+            if archive_order:
+                blended.append(archive_order.pop(0))
+
+        order = blended
+
+    # Write safely
     order_path = os.path.join(BASE_DIR, 'image_order.txt')
     try:
         with open(order_path, 'w') as f:
-            f.write('\n'.join(images))
+            f.write('\n'.join(order))
+            f.flush()
+            os.fsync(f.fileno())
     except Exception as e:
         app.logger.error(f"Failed to write image_order.txt: {e}")
-
 
 # Thumbnail logic
 def generate_thumbnail(folder, filename, size=(300, 300), quality=30):
@@ -168,6 +222,27 @@ def generate_thumbnail(folder, filename, size=(300, 300), quality=30):
     except Exception as e:
         app.logger.warning(f"Thumbnail error for {filename}: {e}")
         return None
+
+# --- Freeze feh while a clock is running ---
+feh_lock = threading.Lock()
+
+def signal_feh(signal_name):
+    subprocess.run(['pkill', '-' + signal_name, '-x', 'feh'])
+
+def resume_when_done(proc):
+    proc.wait()  # returns however the clock ends
+    with feh_lock:
+        # Stay frozen if another clock has replaced this one
+        if clock_process is None or clock_process is proc:
+            signal_feh('CONT')
+
+def start_clock(args, env):
+    global clock_process
+    with feh_lock:
+        clock_process = subprocess.Popen(args, env=env)
+        signal_feh('STOP')
+    threading.Thread(target=resume_when_done, args=(clock_process,), daemon=True).start()
+
 
 @app.route("/clocks")
 def choose_clock():
@@ -224,7 +299,7 @@ def launch(script_name):
         if message:
             args.append(message)
 
-        clock_process = subprocess.Popen(args, env=env)
+        start_clock(args, env)
         active_clock_name = script_name.replace(".py", "")
 
         # Schedule termination
@@ -260,7 +335,7 @@ def launch_billboard():
     env["DISPLAY"] = ":0"
     env["XDG_RUNTIME_DIR"] = "/run/user/1000"
 
-    clock_process = subprocess.Popen(args, env=env)
+    start_clock(args, env)
     active_clock_name = "Message2"
 
     # Schedule termination
@@ -307,6 +382,15 @@ def symlink_mtime():
         app.logger.warning(f"Failed to read symlink mtime: {e}")
         return jsonify({'mtime': None}), 500
 
+@app.route('/delay-mtime')
+def delay_mtime():
+    flag_path = os.path.join(BASE_DIR, 'delay_updated.flag')
+    try:
+        mtime = os.path.getmtime(flag_path)
+        return jsonify({'mtime': mtime})
+    except Exception as e:
+        app.logger.warning(f"Failed to read delay flag mtime: {e}")
+        return jsonify({'mtime': None}), 500
 
 # Symlink logic
 def update_symlink(image_path):
@@ -398,6 +482,16 @@ def index():
     return render_template('index.html', folders=folders, images=images,
                            current_folder=current_folder, delay=slider_value)
 
+@app.route('/set-weighted-shuffle', methods=['POST'])
+def set_weighted_shuffle():
+    data = request.get_json()
+    enabled = data.get('enabled', False)
+    config = load_config()
+    config['weighted_shuffle'] = enabled
+    with config_lock:
+        save_config(config)
+    return '', 204
+
 @app.route('/zoom_in', methods=['POST'])
 def zoom_in():
     if not send_zoom("in"):
@@ -414,14 +508,6 @@ def zoom_out():
         send_zoom("out")
     return Response(status=204)
 
-def symlink_to_slideshows(folder_name):
-    src = os.path.join('/home/pi/frame-app/static/uploads', folder_name)
-    dst = os.path.join('/home/pi/Slideshows', folder_name)
-
-    # Only create symlink if it doesn't already exist
-    if not os.path.exists(dst):
-        os.symlink(src, dst)
-
 @app.route('/create-slideshow', methods=['POST'])
 def create_slideshow():
     try:
@@ -435,8 +521,6 @@ def create_slideshow():
 
         thumb_path = os.path.join(THUMB_ROOT, 'main', folder)
         os.makedirs(thumb_path, exist_ok=True)
-
-        symlink_to_slideshows(folder)
 
         return '', 204
     except Exception as e:
@@ -490,11 +574,21 @@ def display_status():
     state = load_display_state()
     return jsonify(state)
 
+delete_lock = threading.Lock()
+
 @app.route('/delete', methods=['DELETE', 'POST'])
 def delete_image():
+    with delete_lock:  # one deletion at a time
+        return delete_one_image()
+
+def delete_one_image():
     filename = request.args.get('file') or request.form.get('path')
     config = load_config()
     folder = config.get('current_folder')
+
+    if not filename or not folder:
+        return 'Missing filename or folder', 400
+    filename = os.path.basename(filename)  # stay inside the photo folder
 
     # 🛑 Create lock file to block slideshow loop
     lock_path = os.path.join(BASE_DIR, 'deletion.lock')
@@ -504,14 +598,11 @@ def delete_image():
     except Exception as e:
         app.logger.error(f"Failed to create deletion lock: {e}")
 
-    if not filename or not folder:
-        return 'Missing filename or folder', 400
-
     # Read image list and current viewer position
-    order_path = os.path.join(BASE_DIR, 'image_order.txt')
+    order_path = os.path.join(BASE_DIR, 'image_order.txt' if folder == 'main' else 'slideshow_list.txt')
     try:
         with open(order_path, 'r') as f:
-            images = f.read().strip().split()
+            images = f.read().splitlines()
 
         current_target = os.readlink(SYMLINK_PATH) if os.path.islink(SYMLINK_PATH) else None
         current_name = os.path.basename(current_target) if current_target else None
@@ -520,6 +611,9 @@ def delete_image():
         app.logger.error(f"Failed to read image_order.txt or symlink: {e}")
         images = []
         current_idx = 0
+        current_name = None
+
+    was_on_screen = filename == current_name
 
     # Delete image and thumbnail
     main_path = os.path.join(UPLOAD_ROOT, folder, filename)
@@ -544,8 +638,8 @@ def delete_image():
         app.logger.error(f"Failed to update image_order.txt: {e}")
 
     # Choose next image based on current viewer position
-    if images:
-        next_idx = min(current_idx, len(images) - 1)
+    if images and was_on_screen:
+        next_idx = current_idx % len(images)
         next_image_path = os.path.join(UPLOAD_ROOT, folder, images[next_idx])
         update_viewer_state(next_image_path)
 
@@ -599,6 +693,7 @@ def save_custom_order():
     except Exception as e:
         print(f"Error saving order: {e}")
         return 'Failed to save order', 500
+
 
 
 @app.route('/browse')
@@ -738,7 +833,7 @@ def upload():
                     box = (0, top, width, top + new_height)
 
                 img = img.crop(box)
-                img.save(path)
+                img.save(path, quality=92)
         except Exception as e:
             app.logger.warning(f"Image processing failed for {filename}: {e}")
 
@@ -1005,6 +1100,7 @@ def slideshow_loop():
 
 if __name__ == '__main__':
     logging.basicConfig(level=logging.INFO)
+    signal_feh('CONT')  # in case the app stopped while a clock was running
 
     regenerate_image_order()
     logging.info("Shuffled 'main' at Flask launch.")
