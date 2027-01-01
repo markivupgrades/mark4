@@ -244,7 +244,7 @@ body::before {
   left: 50%;
   transform: translate(-50%, -50%);
   font-weight: bold;
-  color: light red;
+  color: lightcoral;
   text-align: center;
 }
 
@@ -572,7 +572,7 @@ body::before {
 
   <div class="slider-container">
   <label for="slideshowDuration">
-    <a href="/clocks" style="text-decoration: none;">⏱️</a> Slide Interval:
+    <a href="/clocks" style="text-decoration: none;">⏱️</a> Slide Duration:
   </label>
   <input type="range" id="slideshowDuration" name="delay" style="width: 130px;" min="0" max="30" step="1" value="{{ delay }}" oninput="updateDurationLabel(this.value)">
   <span id="durationLabel">{{ delay }} min</span>
@@ -861,17 +861,11 @@ function deleteCurrentImage() {
     })
     .then(response => {
       if (response.ok) {
-        // Call next_image endpoint to get the new image
-        fetch('/next_image')
-          .then(res => res.json())
-          .then(data => {
-            if (data.image) {
-              const img = document.querySelector('.current-photo-thumbnail');
-              img.src = data.image + '?t=' + Date.now();
-              zoomLevel = 1;
-              updateZoom();
-            }
-          });
+        // The server has already moved on, so just show its new image
+        const img = document.querySelector('.current-photo-thumbnail');
+        img.src = '/static/current.jpg?t=' + Date.now();
+        zoomLevel = 1;
+        updateZoom();
       } else {
         console.error('Error deleting image:', response.statusText);
       }
