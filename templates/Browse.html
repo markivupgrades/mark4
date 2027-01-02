@@ -144,37 +144,62 @@
       transform: scale(1.05);
     }
 
-    .browse-footer-bar {
-      position: sticky;
-      bottom: 0;
-      z-index: 1000;
-      background-color: #4a4a4a;
-      color: wheat;
-      # border-top: 1px solid #ddd;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 1em;
-      font-size: 2em;
-    }
+.browse-footer-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1000;
+  background-color: #4a4a4a;
+  color: wheat;
+  display: flex;
+  justify-content: space-between;  /* ⬅ back to your original */
+  align-items: center;
+  padding: 1em;
+  font-size: 2em;
+  padding-right: 1em; /* matches left padding */
+}
 
-    .footer-default, .footer-delete {
-      display: flex;
-      justify-content: space-between;
-      width: 100%;
-      align-items: center;
-    }
+.footer-default {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
 
-    .footer-delete {
-      display: none;
-    }
 
-    .trash-button {
-      background: none;
-      border: none;
-      font-size: 2em;
-      cursor: pointer;
-    }
+.footer-delete {
+  display: none;          /* default hidden */
+  justify-content: center;
+  align-items: center;
+  gap: 1.5em;
+  width: 100%;
+}
+
+.trash-button {
+  background: none;
+  border: none;
+  font-size: 2em;
+  cursor: pointer;
+  margin-right: -0.75em; /* fine‑tune */
+}
+
+.sort-group {
+  transform: translateX(0.25em); /* small nudge right */
+}
+
+
+/* Countdown spacing */
+.footer-countdown {
+  font-size: 1em;
+  color: #fff3c6;
+  background: rgba(0,0,0,0.12);
+  padding: 0.15em 0.5em;
+  border-radius: 6px;
+  min-width: 42px;
+  text-align: center;
+  box-sizing: border-box;
+  /* margin-left: 2.5em;  ⬅ remove this */
+  transform: translateX(1.25em); /* ⬅ same visual shift, no flex layout impact */
+}
 
 .modal-overlay {
   position: fixed;
@@ -232,6 +257,24 @@
       outline-offset: -4px;
     }
 
+.photo-count-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2em;
+}
+
+.shuffle-toggle {
+  font-size: 0.7em;       /* smaller text */
+  font-style: italic;     /* lighter feel */
+  font-weight: normal;    /* no heaviness */
+  color: #888888;         /* light gray */
+  margin-top: 0.6em;      /* push it lower below the photo count */
+}
+.shuffle-toggle input {
+  margin-right: 0.4em;
+}
+
   </style>
 </head>
 <body>
@@ -251,32 +294,42 @@
     <div class="thumbnail-scroll" id="thumbnail-scroll" aria-live="polite" aria-busy="true"></div>
 
     <div class="browse-footer-bar" id="browse-footer">
-      <div class="footer-default" id="footer-default">
-        <div class="photo-count" id="photo-count">0 Photos</div>
-
-        <div class="sort-group" style="display: flex; align-items: center; gap: 0.5em;">
-          <label for="sort-select" style="font-size: 1em;">Sort By:</label>
-          <select id="sort-select" onchange="handleSort()" style="font-size: 1em; padding: 0.3em 0.8em; border-radius: 6px; border: 1px solid #ccc;">
-            <option value="newest">Newest</option>
-            <option value="oldest">Oldest</option>
-            <option value="az">A–Z</option>
-            <option value="za">Z–A</option>
-          </select>
-        </div>
-
-        <button id="enter-delete" class="trash-button">🗑️</button>
-      </div>
-
-      <div class="footer-delete" id="footer-delete">
-        <button id="confirm-delete" class="delete-button" disabled>Delete</button>
-        <div class="selected-count">
-          <div id="delete-count">0</div>
-          <div>Selected</div>
-        </div>
-        <button id="exit-delete" class="cancel-button">Cancel</button>
-      </div>
+  <div class="footer-default" id="footer-default">
+    <!-- Group photo count + weighted shuffle -->
+    <div class="photo-count-group">
+      <div class="photo-count" id="photo-count">0 Photos</div>
+      <label class="shuffle-toggle">
+        <input type="checkbox" id="weighted-shuffle" onchange="toggleWeightedShuffle(this)">
+        Weighted Shuffle
+      </label>
     </div>
 
+    <div class="sort-group" style="display: flex; align-items: center; gap: 0.5em;">
+      <label for="sort-select" style="font-size: 1em;">Sort By:</label>
+      <select id="sort-select" onchange="handleSort()" style="font-size: 1em; padding: 0.3em 0.8em; border-radius: 6px; border: 1px solid #ccc;">
+        <option value="newest">Newest</option>
+        <option value="oldest">Oldest</option>
+        <option value="az">A–Z</option>
+        <option value="za">Z–A</option>
+      </select>
+    </div>
+
+        <!-- Countdown placed here (left of trash button) so it remains visible while scrolling -->
+        <div id="footer-countdown" class="footer-countdown" aria-live="polite" title="Time left for current slide">--</div>
+
+    <button id="enter-delete" class="trash-button">🗑️</button>
+  </div>
+
+  <div class="footer-delete" id="footer-delete">
+    <button id="confirm-delete" class="delete-button" disabled>Delete</button>
+    <div class="selected-count">
+      <div id="delete-count">0</div>
+      <div>Selected</div>
+    </div>
+    <button id="exit-delete" class="cancel-button">Cancel</button>
+  </div>
+</div>
+</div>
 <div id="deleteModal" style="display: none;" class="modal-overlay">
   <div class="modal-box">
     <p style="margin: 0; font-weight: bold;">Delete Photos</p>
@@ -333,6 +386,16 @@ async function postShow(filename) {
   }
 }
 
+function toggleWeightedShuffle(el) {
+  const enabled = el.checked;
+  fetch('/set-weighted-shuffle', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled })
+  }).catch(err => console.error('Failed to set weighted shuffle', err));
+}
+
+
 // Delete flow
 function updateDeleteUI() {
   document.getElementById('delete-count').textContent = selectedForDelete.size;
@@ -351,16 +414,6 @@ function cancelDelete() {
   document.getElementById('deleteModal').style.display = 'none';
 }
 
-/*
-  Changed confirmDelete() to avoid a hard location.reload(). A full reload
-  lets the server-side slideshow state (or a restart) take over and can
-  cause the UI to go back to the desktop/main area after multiple deletes.
-  Instead:
-   - await all delete calls
-   - clear client-side selection state
-   - re-POST the current folder to /select_folder so server keeps the same folder
-   - reload thumbnails in-place via loadThumbnailsAllBatched(...)
-*/
 function confirmDelete() {
   const deletePromises = Array.from(selectedForDelete).map(filename => {
     return fetch('/delete', {
@@ -371,31 +424,13 @@ function confirmDelete() {
   });
 
   Promise.all(deletePromises).then(() => {
-    // Clear selection and footer UI
     selectedForDelete.clear();
     document.getElementById('footer-default').style.display = 'flex';
     document.getElementById('footer-delete').style.display = 'none';
     document.getElementById('deleteModal').style.display = 'none';
     deleteMode = false;
     updateDeleteUI();
-
-    // Preserve current folder on server and refresh thumbnails without a hard reload.
-    // This avoids any server-side transitions that a full reload can trigger.
-    cachedCurrentFilename = null;
-    fetch('/select_folder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `folder=${encodeURIComponent(currentFolder)}`
-    }).finally(() => {
-      document.getElementById('thumbnail-scroll').innerHTML = '';
-      loadThumbnailsAllBatched(currentSort, 100);
-    });
-  }).catch(err => {
-    console.error('confirmDelete error', err);
-    // recover UI so the user can try again
-    document.getElementById('deleteModal').style.display = 'none';
-    deleteMode = false;
-    updateDeleteUI();
+    location.reload();
   });
 }
 
@@ -653,6 +688,7 @@ async function loadThumbnailsAllBatched(sort = 'newest', batchSize = 200) {
 function handleSort() {
   const sortKey = document.getElementById('sort-select').value;
   currentSort = sortKey;
+  localStorage.setItem('browseSort', sortKey);
   document.getElementById('thumbnail-scroll').innerHTML = '';
   loadThumbnailsAllBatched(currentSort, 100);
 }
@@ -660,6 +696,10 @@ function handleSort() {
 function handleFolderChange() {
   const selected = document.getElementById('slideshow-select').value;
   dragEnabled = (selected !== 'main');
+
+  // 🔥 Show weighted shuffle ONLY for "main"
+  const wsGroup = document.querySelector('.shuffle-toggle');
+  wsGroup.style.display = (selected === 'main') ? 'flex' : 'none';
 
   const sortSelect = document.getElementById('sort-select');
   sortSelect.innerHTML = '';
@@ -684,7 +724,26 @@ function handleFolderChange() {
     sortSelect.appendChild(option);
   });
 
-  sortSelect.value = (selected === 'main') ? 'random' : 'custom';
+  const savedSort = localStorage.getItem('browseSort');
+
+  let found = false;
+  for (let i = 0; i < sortSelect.options.length; i++) {
+    if (sortSelect.options[i].value === savedSort) {
+      found = true;
+      break;
+    }
+  }
+
+  if (savedSort && found) {
+    sortSelect.value = savedSort;
+  } else {
+    if (selected === 'main') {
+      sortSelect.value = 'random';
+    } else {
+      sortSelect.value = 'custom';
+    }
+  }
+
   currentSort = sortSelect.value;
 
   fetch('/select_folder', {
@@ -723,16 +782,25 @@ window.addEventListener('DOMContentLoaded', () => {
     if (current) select.value = current;
     currentFolder = current;
 
+    // 🔥 Show/hide weighted shuffle on initial load
+    const wsGroup = document.querySelector('.shuffle-toggle');
+    wsGroup.style.display = (current === 'main') ? 'flex' : 'none';
+
     // rebuild sort dropdown
     sortSelect.innerHTML = '';
     const options = [
       { value: 'newest', label: 'Newest' },
       { value: 'oldest', label: 'Oldest' },
       { value: 'az', label: 'A–Z' },
-      { value: 'za', label: 'Z–A' },
-      { value: 'random', label: 'Random' }
+      { value: 'za', label: 'Z–A' }
     ];
-    if (current !== 'main') options.unshift({ value: 'custom', label: 'Custom' });
+
+    // Only main gets Random; others get Custom
+    if (current === 'main') {
+      options.unshift({ value: 'random', label: 'Random' });
+    } else {
+      options.unshift({ value: 'custom', label: 'Custom' });
+    }
 
     options.forEach(opt => {
       const option = document.createElement('option');
@@ -741,8 +809,34 @@ window.addEventListener('DOMContentLoaded', () => {
       sortSelect.appendChild(option);
     });
 
-    sortSelect.value = (current === 'main') ? 'random' : 'custom';
+    const savedSort = localStorage.getItem('browseSort');
+
+    let found = false;
+    for (let i = 0; i < sortSelect.options.length; i++) {
+      if (sortSelect.options[i].value === savedSort) {
+        found = true;
+        break;
+      }
+    }
+
+    if (savedSort && found) {
+      sortSelect.value = savedSort;
+    } else {
+      if (current === 'main') {
+        sortSelect.value = 'random';
+      } else {
+        sortSelect.value = 'custom';
+      }
+    }
+
     currentSort = sortSelect.value;
+
+
+    // initialize weighted shuffle checkbox from config
+    const wsToggle = document.getElementById('weighted-shuffle');
+    if (wsToggle) {
+      wsToggle.checked = !!config.weighted_shuffle;
+    }
 
     // hook buttons
     document.getElementById('enter-delete').addEventListener('click', () => {
@@ -772,7 +866,7 @@ window.addEventListener('DOMContentLoaded', () => {
     // initial load
     loadThumbnailsAllBatched(currentSort, 100);
 
-    // Recompute rowsPerPage on resize so prioritization adapts to container changes
+    // Recompute rowsPerPage on resize
     const container = document.getElementById('thumbnail-scroll');
     const resizeObserver = new ResizeObserver(() => {
       const { rowHeight } = computeThumbnailSize(container);
@@ -783,8 +877,67 @@ window.addEventListener('DOMContentLoaded', () => {
     console.error('Failed to initialize Browse:', err);
   });
 
-  // small periodic preview refresh if you'd like to hook it up:
   setInterval(refreshCurrentPreview, 5000);
+
+ // --------------------------
+  // Minimal footer countdown
+  // --------------------------
+  (function(){
+    const el = document.getElementById('footer-countdown');
+    if (!el) return;
+
+    let delaySeconds = null;   // slideshow length in seconds (from /config)
+    async function fetchConfigOnce() {
+      try {
+        const res = await fetch('/config');
+        if (!res.ok) return;
+        const cfg = await res.json();
+        if (cfg && typeof cfg.delay === 'number') delaySeconds = cfg.delay;
+      } catch (e) { /* ignore */ }
+    }
+
+    async function fetchMtime() {
+      try {
+        const res = await fetch('/delay-mtime');
+        if (!res.ok) return null;
+        const j = await res.json();
+        if (j == null || j.mtime == null) return null;
+        let m = Number(j.mtime);
+        // server normally returns seconds; if we somehow get ms, normalize:
+        if (m > 1e12) m = m / 1000;
+        return m; // seconds
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function updateOnce() {
+      if (delaySeconds === null) await fetchConfigOnce();
+
+      const mtime = await fetchMtime();
+      if (!mtime || !delaySeconds) {
+        el.textContent = '--';
+        return;
+      }
+
+      const nowSec = Date.now() / 1000;
+      const remaining = Math.max(0, Math.round(delaySeconds - (nowSec - mtime)));
+      const mins = Math.floor(remaining / 60);
+      const secs = remaining % 60;
+      const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      el.innerHTML = `Next: ${formatted}`;
+
+    }
+
+    fetchConfigOnce().finally(() => {
+      updateOnce();
+      setInterval(async () => {
+        if (Math.random() < 0.02) await fetchConfigOnce();
+        await updateOnce();
+      }, 1000);
+    });
+  })();
+  // --------------------------
 });
 </script>
 </body>
